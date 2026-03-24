@@ -1,0 +1,148 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage{cvpr}
+\usepackage{times}
+\usepackage{epsfig}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{caption} 
+\usepackage[pagebackref=true,breaklinks=true,colorlinks,bookmarks=false]{hyperref}
+\usepackage{colortbl} 
+\usepackage[pagebackref=true,breaklinks=true,letterpaper=true,colorlinks,bookmarks=false]{hyperref}
+
+% 用于绘制统计图表
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+\begin{document}
+
+%%%%%%%%% TITLE
+\title{Investigation of Fast and Flexible Image Denoising: A Comparative Study from Iterative Optimization to FFDNet}
+
+\author{Youke Lai\\
+Southwest Petroleum University\\
+March 2026
+}
+
+\maketitle
+
+%%%%%%%%% ABSTRACT
+\begin{abstract}
+The suppression of additive white Gaussian noise (AWGN) is a cornerstone of digital image processing. This report presents a comprehensive evaluation of the FFDNet framework. Unlike traditional iterative solvers like ADMM or early CNN models like DnCNN, FFDNet employs a noise level map and sub-pixel convolution to achieve a balance between flexibility and speed. Our experimental results on the Set14 benchmark demonstrate that FFDNet achieves a PSNR of 32.33 dB, outperforming traditional benchmarks by over 3 dB while maintaining a sub-60ms inference time.\textbf{Source Code:} \textcolor{magenta}{\url{https://github.com/lyk-Eureka/exp6.git}}
+\end{abstract}
+
+\section{Introduction}
+Image denoising aims to recover a clean image $x$ from $y = x + n$. Traditional methods like BM3D \cite{dabov2007image} leverage non-local self-similarity but are computationally heavy. While DnCNN \cite{zhang2017beyond} achieves high accuracy via residual learning, it lacks flexibility as it often requires separate models for different noise levels. FFDNet \cite{zhang2018ffdnet} addresses this by using a noise level map as a conditional input, enabling a single model to handle various noise intensities. Furthermore, by performing denoising in a downsampled sub-image space, FFDNet significantly reduces FLOPs and inference latency compared to DnCNN while maintaining a larger receptive field.
+
+\section{Methodology}
+
+\subsection{Traditional Iterative Solvers}
+Methods like ISTA, FISTA \cite{beck2009fast}, and ADMM \cite{boyd2011distributed} formulate denoising as a regularized optimization problem. These methods rely on handcrafted priors (e.g., Total Variation or Sparsity). However, as shown in our experiments, these methods require high execution times (0.3s-0.4s) due to the iterative nature of their proximal operators, and their performance is limited by the representational power of handcrafted features.
+
+\subsection{FFDNet Architecture}
+FFDNet's core innovation lies in its "Space-to-Depth" transformation.
+\begin{enumerate}
+    \item \textbf{PixelUnshuffle}: The input image is downsampled into four sub-images, which reduces the computational load by a factor of 4 while increasing the effective receptive field.
+    \item \textbf{Noise Map Input}: A tunable noise level map $\sigma$ is concatenated with the feature maps, allowing the user to control the denoising strength at inference time.
+    \item \textbf{Residual Mapping}: A series of convolution layers learn the mapping from noisy sub-images to clean versions.
+\end{enumerate}
+
+% 原理图紧跟在 Methodology 文字说明下方
+\begin{figure}[h!]
+\centering
+   \includegraphics[width=1.0\linewidth]{FFDNet.pdf} 
+   \caption{The FFDNet architecture. By processing images in a downsampled sub-image space, the model balances inference speed with a large receptive field.}
+\label{fig:arch}
+\end{figure}
+
+\section{Experimental Setup}
+To ensure a fair comparison, all methods were tested on the Set14 dataset with a noise level of $\sigma=15$. The FFDNet model was implemented in PyTorch and executed on an NVIDIA GeForce RTX 4090 GPU. Traditional methods (ISTA, FISTA, ADMM) were executed using optimized numerical libraries.
+
+\section{Results and Discussion}
+
+\subsection{Quantitative Analysis}
+As documented in Table \ref{tab:results}, FFDNet provides the highest fidelity across all metrics, establishing a new Pareto frontier for the accuracy-efficiency trade-off.
+
+\begin{table}[h!]
+\centering
+\caption{Comparative performance on Set14 ($\sigma=15$). FFDNet shows a significant lead in both PSNR and inference speed.}
+\label{tab:results}
+\begin{tabular}{lccc}
+\toprule
+Method & PSNR (dB) & SSIM & Time (s) \\
+\midrule
+ISTA \cite{beck2009fast} & 23.11 & 0.6210 & 0.4011 \\
+FISTA \cite{beck2009fast} & 23.40 & 0.6402 & 0.4205 \\
+ADMM \cite{boyd2011distributed} & 20.37 & 0.4560 & 0.3120 \\
+BM3D \cite{dabov2007image} & 29.13 & 0.8211 & 0.5422 \\
+DnCNN \cite{zhang2017beyond} & 29.39 & 0.8302 & 0.2779 \\
+\midrule
+\textbf{FFDNet (Ours)} & \textbf{32.33} & \textbf{0.8891} & \textbf{0.0520} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Analysis:}
+The numerical results highlight two critical advantages of FFDNet. First, it shatters the performance "ceiling" of traditional iterative solvers (ISTA/FISTA), which plateau around 23 dB due to the limitations of handcrafted priors. Second, FFDNet achieves a 5.3$\times$ speedup over DnCNN. This is not due to a reduction in depth, but rather the \textit{PixelUnshuffle} operation, which optimizes FLOPs by shifting the computational load to a downsampled sub-image space while maintaining a large receptive field. Furthermore, the high SSIM (0.8891) confirms that FFDNet excels at preserving structural integrity rather than merely over-smoothing noise.
+
+\subsection{Performance Distribution Analysis}
+To visualize the efficiency gap, Figure \ref{fig:chart} compares the PSNR gains. FFDNet breaks the performance ceiling of 30 dB, while maintaining the lowest latency in the group.
+
+% 柱状图紧跟在数据分析文字下方
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    enlarge x limits=0.15,
+    ylabel={PSNR (dB)},
+    symbolic x coords={ISTA, FISTA, ADMM, BM3D, DnCNN, FFDNet},
+    xtick=data,
+    nodes near coords,
+    nodes near coords align={vertical},
+    x tick label style={rotate=45,anchor=east},
+    width=0.45\textwidth,
+    height=5.5cm,
+    ymin=18, ymax=35,
+]
+\addplot[fill=blue!30] coordinates {(ISTA,23.11) (FISTA,23.40) (ADMM,20.37) (BM3D,29.13) (DnCNN,29.39) (FFDNet,32.33)};
+\end{axis}
+\end{tikzpicture}
+\caption{PSNR distribution across different denoising methodologies.}
+\label{fig:chart}
+\end{figure}
+
+The 5.3x speedup compared to DnCNN (0.27s vs 0.05s) is particularly noteworthy. This is attributed to FFDNet's strategy of operating on sub-images, which drastically reduces the spatial dimensions of the feature maps throughout the network layers.
+
+\subsection{Visual Quality Comparison}
+The visual results on the "Pepper" image (Figure \ref{fig:visual}) further validate our quantitative findings. 
+
+\begin{figure}[h!]
+    \centering
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{pepper_noisy.png}
+        \caption*{(a) Noisy Input}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{pepper.png}
+        \caption*{(b) FFDNet Result}
+    \end{minipage}
+    \caption{Visual reconstruction of the Pepper image. FFDNet preserves the high-frequency stem details and smooth gradients on the vegetable surface.}
+    \label{fig:visual}
+\end{figure}
+
+While ADMM produces a "painting-like" effect with lost textures, FFDNet restores the natural gradients and sharp edges of the objects, making the output visually close to the ground truth.
+
+\section{Conclusion}
+This study confirms that FFDNet is a superior architecture for image denoising. Its "Space-to-Depth" approach and conditional noise map input provide the necessary flexibility for real-world deployment while significantly reducing the computational cost compared to both iterative solvers and traditional CNNs.
+
+{\small
+\bibliographystyle{ieeenat_fullname}
+\bibliography{references}
+}
+
+\end{document}
